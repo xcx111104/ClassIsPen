@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <AssemblyName>ClassIsPen</AssemblyName>
+    <RootNamespace>PenBar</RootNamespace>
+    <Product>ClassIsPen</Product>
+    <AssemblyTitle>ClassIsPen 批注工具条</AssemblyTitle>
+    <!-- 版本号 = 编译日期时间：26.12.2（22.07.25） -->
+    <BuildDate>$([System.DateTime]::Now.ToString("yy.M.d"))</BuildDate>
+    <Version>$(BuildDate)</Version>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\bar.png" />
+    <Resource Include="app.ico" />
+    <Resource Include="app256.png" />
+    <EmbeddedResource Include="Assets\timer_bing_single.wav" />
+    <EmbeddedResource Include="Assets\timer_bing_triple.wav" />
+  </ItemGroup>
+
+</Project>

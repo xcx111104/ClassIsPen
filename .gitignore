@@ -1,0 +1,6 @@
+PenBar2/bin/
+PenBar2/obj/
+*.user
+*.suo
+.vs/
+out/
