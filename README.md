@@ -30,7 +30,7 @@ release/
 ## 运行
 
 - 直接运行 `release/ClassIsPen.exe`（Windows 10/11 x64，自包含 .NET 运行时，无需安装）。
-- 默认需要本机有 ClassIsland 在运行（也可在关于页/菜单里切换为「使用系统 .NET」）。
+- 默认需要本机有 ClassIsland 在运行（也可在关于页/菜单里切换为「使用系统 .NET」以绕过ClassIsland检查，避免无法正常使用，后续可能会加入ClassIsland，谁知道呢，绕过需点击右上角蓝色版本号7下后打开开关，开关不会自动关闭）。
 
 ## 从源码构建
 
