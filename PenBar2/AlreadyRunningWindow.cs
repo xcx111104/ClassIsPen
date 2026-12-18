@@ -113,7 +113,7 @@ namespace PenBar
                 {
                     Width = 36,
                     Height = 36,
-                    Source = new BitmapImage(new Uri("pack://application:,,,/app256.png")),
+                    Source = new BitmapImage(new Uri("pack://application:,,,/ClassIsPen;component/app256.png")),
                 },
             };
             RenderOptions.SetBitmapScalingMode((Image)iconTile.Child, BitmapScalingMode.HighQuality);
@@ -142,7 +142,7 @@ namespace PenBar
             });
             Grid.SetColumn(titleBox, 1);
             head.Children.Add(titleBox);
-            body.Children.Add(head);
+            body.Children.Add(DialogClose.WithHeader(head, Close));
 
             // ---------- 说明 ----------
             var msg = new TextBlock
@@ -250,11 +250,7 @@ namespace PenBar
                     { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
                 Activate();
 
-                // 另一个进程里的工具条也在抢置顶，这张卡片自己盯着点，别被压在下面
-                var keepTop = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
-                keepTop.Tick += (s2, e2) => { try { Native.PumpTopmost(this); } catch { } };
-                keepTop.Start();
-                Closed += (s2, e2) => { try { keepTop.Stop(); } catch { } };
+                TopStack.Register(this);    // 另一个进程里的工具条也在抢置顶：统一栈每 350ms 抬一次
             };
 
 

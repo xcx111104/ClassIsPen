@@ -191,7 +191,17 @@ namespace PenBar
             _hoverTimer.Tick += (s, e) => CheckHover();
 
             Stylus.SetIsPressAndHoldEnabled(this, false);
-            Loaded += (s, e) => { Native.MakeOverlayPassive(this); Native.PumpTopmost(this); };
+            Loaded += (s, e) =>
+            {
+                Native.MakeOverlayPassive(this);
+                // 全屏时钟在前台时，圆球也压在时钟下面，不许冒出来
+                if (TimerWindow.FullClockInFront)
+                {
+                    var c = TimerWindow.FullClockWindow;
+                    if (c != null) { Native.PlaceBelow(this, c); return; }
+                }
+                Native.PumpTopmost(this);
+            };
         }
 
         /// <summary>圆球跟着工具状态换中心图标（选择 / 画笔 / 板擦）。</summary>

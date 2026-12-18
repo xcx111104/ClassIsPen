@@ -149,6 +149,7 @@ namespace PenBar
             };
 
             Show();
+            TopStack.Register(this);        // 全屏时钟/对话框开着时也要压在它们上面，不能反过来抢（顺序变了才重排）
 
             _watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
             _watch.Tick += (s, e) =>

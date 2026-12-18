@@ -110,6 +110,88 @@ namespace PenBar
             }
             catch { }
         }
+        // ---------------- 更稳的"某程序在运行"检测 ----------------
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct PROCESSENTRY32W
+        {
+            public uint dwSize;
+            public uint cntUsage;
+            public uint th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID;
+            public uint cntThreads;
+            public uint th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string szExeFile;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        /// <summary>
+        /// 用系统进程快照看有没有 exe 名包含某段文字。
+        /// 不依赖 Process.ProcessName（那个在对方是管理员进程 / 不同位数 / 不同会话 / 访问受限时可能抛异常返回空），
+        /// TH32CS_SNAPPROCESS 对整机所有会话的进程都能拿到 exe 文件名。
+        /// </summary>
+        public static bool SnapshotHasProcess(string part)
+        {
+            if (string.IsNullOrEmpty(part)) return false;
+            IntPtr snap = IntPtr.Zero;
+            try
+            {
+                snap = CreateToolhelp32Snapshot(0x00000002, 0);     // TH32CS_SNAPPROCESS
+                if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return false;
+                var pe = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W)) };
+                if (!Process32FirstW(snap, ref pe)) return false;
+                do
+                {
+                    if (!string.IsNullOrEmpty(pe.szExeFile)
+                        && pe.szExeFile.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                } while (Process32NextW(snap, ref pe));
+                return false;
+            }
+            catch { return false; }
+            finally { try { if (snap != IntPtr.Zero && snap != new IntPtr(-1)) CloseHandle(snap); } catch { } }
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder text, int count);
+
+        /// <summary>所有顶层窗口（含别的用户/管理员进程的窗口）的标题或窗口类名里有没有某段文字。</summary>
+        public static bool AnyWindowContains(string part)
+        {
+            if (string.IsNullOrEmpty(part)) return false;
+            bool found = false;
+            try
+            {
+                EnumWindows((h, l) =>
+                {
+                    try
+                    {
+                        var sb = new System.Text.StringBuilder(256);
+                        if (GetWindowText(h, sb, sb.Capacity) > 0
+                            && sb.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0) { found = true; return false; }
+                        var cb = new System.Text.StringBuilder(128);
+                        if (GetClassName(h, cb, cb.Capacity) > 0
+                            && cb.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0) { found = true; return false; }
+                    }
+                    catch { }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return found;
+        }
+
         public const int WM_NCHITTEST = 0x0084;
         public const int HTTRANSPARENT = -1;
         public const uint MOD_ALT = 0x0001;
@@ -742,6 +824,38 @@ namespace PenBar
             var h = Handle(w);
             if (h == IntPtr.Zero) return;
             SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        /// <summary>
+        /// 全屏时钟用：进入全屏时去掉 WS_EX_NOACTIVATE 并把自己提到前台（这样它才是"前台窗口"，
+        /// 主界面据此判断是否该让位）；退出全屏时把不可激活样式加回去，恢复平时不抢焦点的行为。
+        /// </summary>
+        public static void SetActivatable(Window w, bool on)
+        {
+            var h = Handle(w);
+            if (h == IntPtr.Zero) return;
+            try
+            {
+                int ex = GetWindowLong(h, GWL_EXSTYLE);
+                if (on)
+                {
+                    ex &= ~WS_EX_NOACTIVATE;
+                    SetWindowLong(h, GWL_EXSTYLE, ex);
+                    SetForegroundWindow(h);
+                }
+                else
+                {
+                    ex |= WS_EX_NOACTIVATE;
+                    SetWindowLong(h, GWL_EXSTYLE, ex);
+                }
+            }
+            catch { }
         }
 
         /// <summary>

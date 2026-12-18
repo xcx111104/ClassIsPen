@@ -75,12 +75,22 @@ namespace PenBar
         {
             try
             {
+                // 有模态二级窗口（抽人、导入名单、校验…）开着时：触摸/笔也不能拖动或点主界面
+                if (UiModal.Depth > 0)
+                {
+                    st.Down = false;
+                    st.Moved = false;
+                    st.Hit = null;
+                    return;
+                }
+
                 // 屏幕坐标 → 窗口坐标
                 var screen = new Point(pi.ptPixelLocationRaw.X, pi.ptPixelLocationRaw.Y);
                 var local = w.PointFromScreen(screen);
 
                 if (msg == WM_POINTERDOWN)
                 {
+                    try { TopStack.BringToFront(w); } catch { }      // 手指按住哪个二级窗，它就排到最上
                     st.Down = true;
                     st.Moved = false;
                     st.StartScreen = screen;

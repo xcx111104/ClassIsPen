@@ -15,11 +15,12 @@ namespace PenBar
     /// 全部尺寸取自原厂运行态截图（1920x1080，窗口 704,1008 520x72）逐像素实测：
     ///   胶囊 510x64 圆角32，距窗口 (5,4)
     ///   AI 圆 直径65，圆心 (pill 30,32)，白底 #F4F6FA + 2.6px 彩虹环（24 点实测色）
-    ///   7 个功能项：选择/画笔/板擦/撤销/互动/管控/更多
-    ///   项中心 x（相对胶囊）：101.5 161.5 221.5 281 341.5 401.5 | 466
+    ///   8 个功能项：选择/画笔/板擦/撤销/恢复/聚焦/计时器/抽人
+    ///   项中心 x（相对胶囊）：101.5 161.5 221.5 281 341.5 401.5 461.5 521.5（间距仍 60，不缩按钮）
+    ///   为了放"恢复""抽人"每加一项整条胶囊加宽 60：胶囊 446→566，窗口 456→576，分隔线 434→554
     ///   图标 20x20 (#4E5969)，中心 y=23.5；文字 12px (#4E5969)，中心 y=44
     ///   选中块 56x56 圆角9 #368FFF，图标文字转白
-    ///   分隔线 x=434 高36 #BBBCC3
+    ///   分隔线 x=554 高36 #BBBCC3
     ///   画笔/板擦 左上角有 4x4 深色角标 (55,65,81)
     ///   整条贴在屏幕底部居中
     /// </summary>
@@ -28,11 +29,11 @@ namespace PenBar
         // ---- 画布 ----
         // 窗口比胶囊大一圈（四周各留 Pad）：胶囊投影需要空间，否则到窗口边缘就被切出直边
         private const double Pad = Native.ShadowPad;
-        private const double W = 456 + Pad * 2;
+        private const double W = 576 + Pad * 2;     // 原 456：加"恢复""抽人"各多 60 宽（整条 566 胶囊），不挤按钮
         private const double H = 72 + Pad * 2;
 
         // ---- 胶囊（相对窗口）----
-        private const double PillX = 5 + Pad, PillY = 4 + Pad, PillW = 446, PillH = 64;
+        private const double PillX = 5 + Pad, PillY = 4 + Pad, PillW = 566, PillH = 64;
 
         // ---- AI 圆（相对胶囊）----
         private const double AiCx = 30, AiCy = 32, AiDia = 65;
@@ -43,7 +44,7 @@ namespace PenBar
         private const double LabelTop = 36.4;     // 文字框顶 y（字心约 44）
         private const double BtnSize = 56;
         private const double BtnTop = 4;          // 按钮顶 y（居中 32）
-        private const double DividerX = 434;
+        private const double DividerX = 554;
         private const double DividerTop = 14;
         private const double DividerH = 36;
         private const double CaretDx = 8.5;       // 角标相对按钮左边
@@ -153,7 +154,7 @@ namespace PenBar
             {
                 Native.MakeOverlay(this);
                 TouchBridge.Attach(this);
-                Native.PumpTopmost(this);
+                PumpMain(this);
                 PointerRouter.Attach(this, true, () => { _dragEndAt = Environment.TickCount64; SnapBar(); FixZ(); });
                 Refresh();
 
@@ -435,8 +436,10 @@ namespace PenBar
             AddItem("pen",    "pen",    "画笔",  161.5, true);
             AddItem("eraser", "eraser", "板擦",  221.5, true);
             AddItem("undo",   "undo",   "撤销",  281.0, false);
-            AddItem("focus",  "focus",  "聚焦",  341.5, false);
-            AddItem("timer",  "timer",  "计时器", 401.5, false);
+            AddItem("redo",   "redo",   "恢复",  341.5, false);
+            AddItem("focus",  "focus",  "聚焦",  401.5, false);
+            AddItem("timer",  "timer",  "计时器", 461.5, false);
+            AddItem("lottery", "lottery", "随机选人", 521.5, false);
         }
 
         private void AddItem(string id, string icon, string label, double cxPill, bool caret)
@@ -571,14 +574,28 @@ namespace PenBar
         /// </summary>
         internal void FixZ()
         {
-            Native.PumpTopmost(this);
+            bool clockFront = TimerWindow.FullClockInFront;
+            if (clockFront)
+            {
+                // 全屏时钟正显示且在前台：主界面（工具条/圆球/批注层及其弹出层）一律压在时钟下面，不允许冒出来
+                var clockWin = TimerWindow.FullClockWindow;
+                if (clockWin != null) Native.PlaceBelow(this, clockWin);
+            }
+            else
+            {
+                Native.PumpTopmost(this);
+            }
             // 圆球压在工具条下面一层、但在全屏批注层上面 —— 不然鼠标移动会被批注层接走，
             // 圆球收得到点击却收不到 Move，就拖不动了。
             if (_ball != null && _ball.IsVisible) Native.PlaceBelow(_ball, this);
             Window prev = this;
+            var fullClockWin = TimerWindow.FullClockWindow;
             foreach (var w in new Window[] { _openMenu, _palette, _timer, _focus?.Bar, _focus?.DimWindow })
             {
                 if (w == null || !w.IsVisible) continue;
+                // 全屏时钟正在前台时，绝不能把时钟放到工具条下面（以前这里会把时钟塞到工具条下面，
+                // 然后 TopStack 又把它抬回最上，400ms 一循环就成了"主界面和时钟打架"的根源）
+                if (clockFront && ReferenceEquals(w, fullClockWin)) continue;
                 Native.PlaceBelow(w, prev);
                 prev = w;
             }
@@ -586,13 +603,7 @@ namespace PenBar
             // 会把批注层塞到圆球上面 —— 于是画笔模式下点在圆球上根本没反应。
             var inkAnchor = (_ball != null && _ball.IsVisible) ? (Window)_ball : prev;
             Native.PlaceBelow(_ink, inkAnchor);
-            // 层次：工具条 > 聚焦工具条 > 批注层 > 聚焦照片 > 定格底色
-            // 关于/弹窗开着的时候，工具条和批注层会每 400ms 被提一遍，把对话框压到下面去 ——
-            // 用户看起来窗口在，点按钮却没反应（点在批注层/桌面上）。这里每次都把它抬回来。
-            if (UiModal.Depth > 0 && UiModal.Top != null && UiModal.Top.IsVisible)
-                Native.PumpTopmost(UiModal.Top);
-            else if (_dialog != null && _dialog.IsVisible) Native.PumpTopmost(_dialog);
-
+            // 层次：工具条 > 菜单 > 面板 > 批注层 > 聚焦照片 > 定格底色（基座排完，浮层统一由 TopStack 放到最上）
             var photo = _focus?.Photo;
             if (photo != null && photo.IsVisible)
             {
@@ -603,9 +614,25 @@ namespace PenBar
             {
                 Native.PlaceBelow(_focus.Backdrop, _ink);
             }
-            // 提示条永远最上：上面那串 PlaceBelow 会把它挤到聚焦层下面去
-            if (_toast != null && _toast.IsVisible) Native.PumpTopmost(_toast);
+            // 二级浮窗（计时器/抽人/导入/粘贴/校准/消息框/关于…）按统一栈序从底到顶抬一次：
+            // 顺序恒定、谁刚被点谁在顶，不再每个窗口各抢各的置顶。
+            TopStack.Reassert();
+            // 提示条永远最上：上面那串 PlaceBelow 会把它挤到聚焦层下面去；
+            // 但全屏时钟在前台时提示条也不冒出来（压到时钟下面）
+            if (_toast != null && _toast.IsVisible) PumpMain(_toast);
             _ink.SyncClickThrough();     // 顺手把批注层的穿透状态校正一次
+        }
+
+        /// <summary>把主界面相关窗口抬顶；全屏时钟在前台时改为压在时钟下面（不允许出现在它上面）。</summary>
+        private static void PumpMain(Window w)
+        {
+            if (w == null) return;
+            if (TimerWindow.FullClockInFront)
+            {
+                var c = TimerWindow.FullClockWindow;
+                if (c != null) { Native.PlaceBelow(w, c); return; }
+            }
+            Native.PumpTopmost(w);
         }
 
         internal void Refresh()
@@ -652,6 +679,10 @@ namespace PenBar
                     _ink.Undo();
                     break;
 
+                case "redo":
+                    DoRedo();
+                    break;
+
                 case "focus":
                     ToggleFocus();
                     break;
@@ -660,11 +691,22 @@ namespace PenBar
                     ToggleTimer();
                     break;
 
+                case "lottery":
+                    ShowLottery();
+                    break;
+
                 case "ai":
                     Toast("AI 助手要登录畅言账号才行，独立版还没接进来 (´-ω-`)");
                     break;
             }
             Refresh();
+        }
+
+        private void ShowLottery()
+        {
+            if (_palette != null) _palette.CloseOnce();
+            if (_openMenu != null) { try { _openMenu.Close(); } catch { } _openMenu = null; }
+            LotteryWindow.Show(this);
         }
 
         private void ToggleFocus()
@@ -783,6 +825,8 @@ namespace PenBar
 
         private void OnDragStart(object s, MouseButtonEventArgs e)
         {
+            // 有二级窗口（抽人、导入名单、校准、计时器设置…）开着时：主界面不许被拖着走
+            if (UiModal.Depth > 0) { _dragArmed = false; _dragging = false; return; }
             _dragArmed = true;
             _dragOrigin = e.GetPosition(this);
         }
@@ -798,6 +842,12 @@ namespace PenBar
             if (e.LeftButton != MouseButtonState.Pressed)
             {
                 EndDrag();
+                return;
+            }
+            if (UiModal.Depth > 0)
+            {
+                _dragArmed = false;
+                if (_dragging) EndDrag();
                 return;
             }
 
@@ -887,7 +937,7 @@ namespace PenBar
                 Visibility = Visibility.Visible;
                 if (_collapsed && _ball != null) { try { _ball.Show(); } catch { } }
                 FixZ();
-                Native.PumpTopmost(this);
+                PumpMain(this);
                 return;
             }
 
@@ -975,7 +1025,7 @@ namespace PenBar
             }
 
             Visibility = Visibility.Visible;
-            Native.PumpTopmost(this);
+            PumpMain(this);
 
             _root.RenderTransformOrigin = new Point(Px(AiCx) / W, Py(AiCy) / H);
             var st = new ScaleTransform(0.35, 0.35);
@@ -1013,7 +1063,7 @@ namespace PenBar
             _ball.Left = cx - BallWindow.Dia / 2;
             _ball.Top = cy - BallWindow.Dia / 2;
             _ball.PlayIn();
-            Native.PumpTopmost(_ball);
+            PumpMain(_ball);
         }
 
         /// <summary>圆球拖完：贴左右边就半藏起来（像加速球），落到任务栏正中间就对齐。</summary>
@@ -1062,10 +1112,17 @@ namespace PenBar
             FixZ();
         }
 
+        /// <summary>撤销多了想走回来（工具条"恢复"按钮）：没有可恢复的就还是那句老提示。</summary>
+        private void DoRedo()
+        {
+            if (!_ink.CanRedo) { Toast("没有可恢复的笔迹啦 (￣ー￣)"); return; }
+            _ink.Redo();
+        }
+
         /// <summary>菜单内容：工具条和托盘共用同一份，免得两边慢慢长歪。</summary>
         private System.Collections.Generic.List<(string, Action)> BuildMenuItems()
         {
-            // 计时器/聚焦/重做/清屏/清除这些主界面上都有，菜单里不再重复（触屏场景菜单点起来更费劲）
+            // 计时器/聚焦/清屏/清除这些主界面上都有，菜单里不再重复（触屏场景菜单点起来更费劲）
             var items = new System.Collections.Generic.List<(string, Action)>();
 
             // 原来的"白板模式"已经删掉了：手掌擦除做出来之后它就没用了 ——
@@ -1087,6 +1144,7 @@ namespace PenBar
                 ? "恢复显示（回到隐藏前的状态）"
                 : "完全隐藏（托盘再点一次恢复）", ToggleHideAll));
             items.Add(("关于 ClassIsPen", ShowAbout));
+            items.Add(("重启", () => { try { Program.RequestRestart(); } catch { } }));
             items.Add(("退出", () => Application.Current.Shutdown()));
             return items;
         }
@@ -1354,6 +1412,9 @@ namespace PenBar
         /// <summary>批注层快照（全屏 DIP，带透明通道）。</summary>
         internal System.Windows.Media.Imaging.BitmapSource InkSnapshot() => _ink.Snapshot();
 
+        /// <summary>画面上还有看得见的笔迹吗（擦干净了的算没有）。</summary>
+        internal bool HasVisibleInk() => _ink.HasVisibleInk();
+
         /// <summary>关掉正在显示的提示条（抓屏定格前要先把屏幕清干净）。</summary>
         internal void KillToast()
         {
@@ -1399,7 +1460,7 @@ namespace PenBar
                 ty + w.ActualHeight > fb.Top && ty < fb.Top + fb.ActualHeight)
                 ty = fb.Top - w.ActualHeight - 12;
             w.Top = Math.Max(0, ty);
-            Native.PumpTopmost(w);
+            PumpMain(w);
             _toast = w;
             var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.8) };
             t.Tick += (s, e) =>

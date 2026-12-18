@@ -239,7 +239,7 @@ namespace PenBar
         /// </summary>
         private static void Boot(Application app)
         {
-            if (!Runtime.UseSystem && !ClassIslandRunning())
+            if (!Runtime.UseSystem && !WaitClassIsland())
             {
                 ShowMissing();
                 return;
@@ -341,8 +341,6 @@ namespace PenBar
             // 还没进主界面（缺运行库 / 自检中）：直接给"报错菜单"，不绕弯子
             var items = new List<(string, Action)>
             {
-                ("查看启动错误信息", () => { try { ShowMissing(); } catch { } }),
-                (null, null),
                 ("关于 ClassIsPen", () => { try { ShowAboutWindow(); } catch { } }),
                 (null, null),
                 ("退出", () => Application.Current.Shutdown()),
@@ -438,6 +436,30 @@ namespace PenBar
             };
 
             w.Show();
+
+            // 缺少环境的卡片开着时持续盯一下：ClassIsland 晚点才启动/被拉起，检测到就自动收起卡片继续启动，
+            // 不用用户手动关掉重开（白板上开机自启顺序不定时常见）。
+            try
+            {
+                var watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+                watch.Tick += (s2, e2) =>
+                {
+                    try
+                    {
+                        if (_missing != w || ShuttingDown || Runtime.UseSystem) { watch.Stop(); return; }
+                        if (!w.IsVisible) return;
+                        if (!ClassIslandRunning()) return;
+                        watch.Stop();
+                        try { w.Close(); } catch { }
+                        _missing = null;
+                        try { Boot(Application.Current); } catch { }
+                    }
+                    catch { }
+                };
+                w.Closed += (s2, e2) => { try { watch.Stop(); } catch { } };
+                watch.Start();
+            }
+            catch { }
         }
 
         // ---------------- 重启 ----------------
@@ -504,9 +526,31 @@ namespace PenBar
             t.Start();
         }
 
-        /// <summary>有没有 ClassIsland 相关进程（进程名包含 ClassIsland 即可）。</summary>
+        /// <summary>ClassIsland 晚几秒才起来也等一下（默认最多等 1.5 秒）；期间起来就算检测到。</summary>
+        private static bool WaitClassIsland(int maxMs = 1500)
+        {
+            var sw = Stopwatch.StartNew();
+            while (true)
+            {
+                if (ClassIslandRunning()) return true;
+                if (sw.ElapsedMilliseconds >= maxMs) return false;
+                try { Thread.Sleep(120); } catch { return false; }
+            }
+        }
+
+        /// <summary>
+        /// ClassIsland 是不是在运行。多路判断，不再只看 Process.ProcessName：
+        ///   1) 系统进程快照（exe 名含 ClassIsland；管理员进程/不同会话/不同位数都能看到）；
+        ///   2) 常规 Process 枚举（老办法兜底）；
+        ///   3) 命名管道里有 ClassIsland 的 IPC（如 ClassIsland.IPC.v2.Server）或 classisland.lottery（装了抽签插件）；
+        ///   4) 顶层窗口标题/类名含 ClassIsland（比如 ClassIsland 窗口）。
+        /// </summary>
         internal static bool ClassIslandRunning()
         {
+            // 1) 系统进程快照
+            try { if (Native.SnapshotHasProcess("ClassIsland")) return true; } catch { }
+
+            // 2) 常规进程枚举（32 位/64 位/受限情况下的兜底）
             try
             {
                 foreach (var p in Process.GetProcesses())
@@ -526,6 +570,23 @@ namespace PenBar
                 }
             }
             catch { }
+
+            // 3) ClassIsland 的命名管道（IPC 服务端开着就说明它在跑；装了抽签插件还有 classisland.lottery）
+            try
+            {
+                foreach (var pipe in System.IO.Directory.EnumerateFiles(@"\\.\pipe\"))
+                {
+                    string n = System.IO.Path.GetFileName(pipe);
+                    if (!string.IsNullOrEmpty(n) &&
+                        n.IndexOf("ClassIsland", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            catch { }
+
+            // 4) 顶层窗口标题/类名（兜底，比如用 dotnet 宿主起的）
+            try { if (Native.AnyWindowContains("ClassIsland")) return true; } catch { }
+
             return false;
         }
 

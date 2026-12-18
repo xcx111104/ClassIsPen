@@ -155,6 +155,7 @@ namespace PenBar
                 _live.Remove(this);
                 foreach (var t in _live.ToArray()) t.Reposition();   // 上面那条落到空出来的位置
             };
+            TopStack.Register(this);        // 提示条永远压在包括全屏时钟/对话框在内的所有窗口上面
         }
 
         /// <summary>从右下角弹一条提示（可连续调用，会自动往上叠）。</summary>

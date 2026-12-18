@@ -97,7 +97,7 @@ namespace PenBar
                 {
                     Width = 34,
                     Height = 34,
-                    Source = new BitmapImage(new Uri("pack://application:,,,/app256.png")),
+                    Source = new BitmapImage(new Uri("pack://application:,,,/ClassIsPen;component/app256.png")),
                 },
             };
             RenderOptions.SetBitmapScalingMode((Image)iconTile.Child, BitmapScalingMode.HighQuality);
@@ -172,7 +172,7 @@ namespace PenBar
                 }
             };
             head.Children.Add(versionChip);
-            body.Children.Add(head);
+            body.Children.Add(DialogClose.WithHeader(head, Close));
 
             // ---------- 摘要（四行，一眼能看完的那几个） ----------
             var summary = new Grid { Margin = new Thickness(1, 18, 1, 0) };
@@ -385,24 +385,10 @@ namespace PenBar
                 };
                 _live.Start();
 
-                // 它是一张"对话框"，不该被工具条盖住：自己每 400ms 确认一次在最上层。
-                // （工具条那边也会把它提上来，两边一起保证不会再出现"窗口被盖住点不到"）
-                var keepTop = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-                keepTop.Tick += (s2, e2) =>
-                {
-                    try
-                    {
-                        // 有确认框时别把自己再顶上去，不然确认框会被压在下面点不到
-                        if (UiModal.Depth > 0 && UiModal.Top != null) Native.PumpTopmost(UiModal.Top);
-                        else Native.PumpTopmost(this);
-                    }
-                    catch { }
-                };
-                keepTop.Start();
-                Closed += (s2, e2) => { try { keepTop.Stop(); } catch { } };
                 Closed += (s2, e2) => { try { _live.Stop(); } catch { } };
                 Activate();
             };
+            TopStack.Register(this);        // Z 序由统一栈管（关于窗口 + 它弹出的确认框都不会被工具条/别的二级窗盖住）
         }
 
         /// <summary>

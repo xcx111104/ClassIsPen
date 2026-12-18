@@ -60,24 +60,7 @@ namespace PenBar
             Grid.SetRow(body2, 1);
 
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            var badge = new Border
-            {
-                Width = 30,
-                Height = 30,
-                CornerRadius = new CornerRadius(15),
-                Background = new SolidColorBrush(danger ? Color.FromRgb(0xFD, 0xEC, 0xE4) : Color.FromRgb(0xE6, 0xF3, 0xFD)),
-                Child = new TextBlock
-                {
-                    Text = danger ? "!" : "i",
-                    FontFamily = UiFont,
-                    FontSize = 15,
-                    FontWeight = FontWeights.Bold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = new SolidColorBrush(danger ? Color.FromRgb(0xD1, 0x5C, 0x2E) : Color.FromRgb(0x1F, 0x7F, 0xD1)),
-                },
-            };
-            head.Children.Add(badge);
+            head.Children.Add(DialogClose.Icon(34));
 
             head.Children.Add(new TextBlock
             {
@@ -89,7 +72,8 @@ namespace PenBar
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x24, 0x2A, 0x34)),
             });
-            body2.Children.Add(head);
+            // 右上角 ×：等同取消（单按钮提示卡等同确认关闭），方便随手关掉
+            body2.Children.Add(DialogClose.WithHeader(head, () => Finish(_onlyOk)));
 
             var txt = new TextBlock
             {
@@ -194,7 +178,7 @@ namespace PenBar
         {
             var w = new MessageWindow(title, body, firstText, cancelText, false, secondText);
             UiModal.Push(w);
-            try { Native.PumpTopmost(w); w.ShowDialog(); }
+            try { TopStack.Register(w); Native.PumpTopmost(w); w.ShowDialog(); }
             finally { UiModal.Pop(); }
             return w._choice;
         }
@@ -213,11 +197,9 @@ namespace PenBar
             UiModal.Push(w);
             try
             {
-                var keep = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-                keep.Tick += (s, e) => { try { if (w.IsVisible) Native.PumpTopmost(w); } catch { } };
-                keep.Start();
-                try { Native.PumpTopmost(w); w.ShowDialog(); }
-                finally { try { keep.Stop(); } catch { } }
+                TopStack.Register(w);
+                Native.PumpTopmost(w);
+                w.ShowDialog();
             }
             finally { UiModal.Pop(); }
         }
@@ -228,7 +210,7 @@ namespace PenBar
         {
             var w = new MessageWindow(title, body, okText, cancelText, danger);
             UiModal.Push(w);
-            try { Native.PumpTopmost(w); w.ShowDialog(); }
+            try { TopStack.Register(w); Native.PumpTopmost(w); w.ShowDialog(); }
             finally { UiModal.Pop(); }
             return w._result == true;
         }

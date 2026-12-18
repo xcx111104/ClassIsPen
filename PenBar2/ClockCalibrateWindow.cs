@@ -68,22 +68,7 @@ namespace PenBar
             var body = new StackPanel { Margin = new Thickness(24, 18, 24, 16) };
 
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(new Border
-            {
-                Width = 30, Height = 30,
-                CornerRadius = new CornerRadius(15),
-                Background = new SolidColorBrush(Color.FromRgb(0xE6, 0xF3, 0xFD)),
-                Child = new TextBlock
-                {
-                    Text = "校",
-                    FontFamily = UiFont,
-                    FontSize = 13,
-                    FontWeight = FontWeights.Bold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x7F, 0xD1)),
-                },
-            });
+            head.Children.Add(DialogClose.Icon(34));
             head.Children.Add(new TextBlock
             {
                 Text = "校准时钟",
@@ -94,7 +79,15 @@ namespace PenBar
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x24, 0x2A, 0x34)),
             });
-            body.Children.Add(head);
+            // 右上角 ×：任何阶段（包括自动对时联网中）都能直接关掉，不改任何校准
+            body.Children.Add(DialogClose.WithHeader(head, () =>
+            {
+                if (_closed) return;
+                _auto = false;
+                _autoOffset = TimeSpan.Zero;
+                _ok = false;
+                Close();
+            }));
 
             body.Children.Add(new TextBlock
             {
@@ -184,7 +177,6 @@ namespace PenBar
                 try
                 {
                     Glow.Apply(this, 22, 20);
-                    Glow.SetStatic(this);      // 彩边不旋转：对话框开着时不要每帧重画它，免得后面的时钟被拖抽
                     Opacity = 0;
                     BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
                     { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
@@ -433,21 +425,13 @@ namespace PenBar
                 try { w.Owner = owner; } catch { }
             }
             UiModal.Push(w);
-            DispatcherTimer keep = null;
             try
             {
-                // 全屏时钟 / 工具条都是 Topmost，偶尔会把对话框压到下面：开着的时候每 300ms 把它抬回最上
-                keep = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-                keep.Tick += (s2, e2) => { try { if (w.IsVisible) Native.PumpTopmost(w); } catch { } };
-                keep.Start();
+                TopStack.Register(w);      // 统一 Z 序栈（不再自己每 300ms 抢置顶）
                 Native.PumpTopmost(w);
                 w.ShowDialog();
             }
-            finally
-            {
-                try { keep?.Stop(); } catch { }
-                UiModal.Pop();
-            }
+            finally { UiModal.Pop(); }
             target = w._target;
             cleared = w._cleared;
             auto = w._auto;

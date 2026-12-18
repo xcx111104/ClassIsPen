@@ -69,6 +69,7 @@ namespace PenBar
                 Glow.Apply(this, Native.ShadowPad, 12);
             };
             Show();
+            TopStack.Register(this);
 
             // 打开面板的这一次点击必须先"过期"：60ms 的轮询很可能在按键刚松开的那一刻
             // 才第一次跑，若立刻判定"外面按了一下"，面板刚出来就被自己关掉。

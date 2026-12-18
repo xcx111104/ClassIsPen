@@ -964,6 +964,7 @@ namespace PenBar
             foreach (var s in _model) s.Frozen = true;
             _blockModel = Clone(_model);
             _blockUndo = _undo.Count;
+            _redo.Clear();          // 聚焦期间的重做只能回到"聚焦里画过的东西"，进聚焦前的重做链丢掉
 
             // 统一走一次 Redraw：按 Frozen 分到压暗层并设 0.3。
             // （不再逐个去搬 _cache 里的 Path —— 正常情况没问题，但那样依赖缓存/父级状态，
@@ -987,6 +988,9 @@ namespace PenBar
 
         /// <summary>还有没有能撤销的（工具条据此给"没有可撤销的笔迹"的提示）。</summary>
         public bool CanUndo => _undo.Count > (BlockActive ? _blockUndo : 0);
+
+        /// <summary>还有没有能恢复的（撤销多了可以走回来）。</summary>
+        public bool CanRedo => _redo.Count > 0;
 
         public void Undo()
         {
@@ -1167,6 +1171,35 @@ namespace PenBar
             if (Content is Visual v) rtb.Render(v);
             rtb.Freeze();
             return rtb;
+        }
+
+        /// <summary>
+        /// 画面上还看得见笔迹吗。板擦是"挖洞"裁几何：擦干净了模型里仍留着整条线，
+        /// 所以不能只看 _model.Count —— 没被裁过的线直接算有；都被裁过就渲染一遍按 alpha 扫。
+        /// （聚焦前的旧笔迹是压暗层 0.3，alpha 仍有 ~76，也算"有笔迹"。）
+        /// </summary>
+        public bool HasVisibleInk()
+        {
+            if (_model.Count == 0) return false;
+            foreach (var s in _model)
+            {
+                if (s.Pts.Count == 0) continue;
+                if (s.ClipGeo == null) return true;     // 没被板擦碰过，肯定画得出来
+            }
+            try
+            {
+                int w = (int)Math.Max(1, ActualWidth), h = (int)Math.Max(1, ActualHeight);
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                    w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                if (Content is Visual v) rtb.Render(v);
+                int stride = w * 4;
+                var px = new byte[stride * h];
+                rtb.CopyPixels(px, stride, 0);
+                for (int i = 3; i < px.Length; i += 4)
+                    if (px[i] > 8) return true;
+            }
+            catch { return _model.Count > 0; }
+            return false;
         }
 
         /// <summary>彻底清空（连历史一起丢掉）。</summary>

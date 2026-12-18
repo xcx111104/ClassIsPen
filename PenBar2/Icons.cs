@@ -65,6 +65,7 @@ namespace PenBar
 
         private static FrameworkElement BuildCore(string name, double size, string overrideHex, string[] partHex)
         {
+            if (name == "lottery") return BuildLottery(size, overrideHex);
             if (!IconData.Map.TryGetValue(name, out var def))
                 return new Canvas { Width = size, Height = size };
 
@@ -116,6 +117,46 @@ namespace PenBar
                 size / 2 - k * (u.Y + u.Height / 2)));
             canvas.RenderTransform = tg;
 
+            return canvas;
+        }
+
+        /// <summary>
+        /// 工具条的「随机选人」图标：原厂素材里没有抽签类图标，改用畅言自己的
+        /// "双人"图标（素材 3531608，两个人形剪影）的造型重绘成矢量，
+        /// 填满 24 的框不再显得比别的按钮小；颜色同样跟选中/未选中切换。
+        /// </summary>
+        private static FrameworkElement BuildLottery(double size, string overrideHex)
+        {
+            string hex = string.IsNullOrEmpty(overrideHex) ? "#4E5969" : overrideHex;
+            double k = size / 24.0;
+            var canvas = new Canvas { Width = size, Height = size };
+            var brush = BrushOf(hex);
+
+            // 左边高一点的人
+            var head1 = new System.Windows.Shapes.Ellipse { Width = 9.4 * k, Height = 9.4 * k, Fill = brush };
+            Canvas.SetLeft(head1, 4.8 * k); Canvas.SetTop(head1, 3.2 * k);
+            canvas.Children.Add(head1);
+            var body1 = new System.Windows.Shapes.Rectangle
+            {
+                Width = 15.2 * k, Height = 7.8 * k,
+                RadiusX = 5.2 * k, RadiusY = 3.9 * k,
+                Fill = brush,
+            };
+            Canvas.SetLeft(body1, 1.9 * k); Canvas.SetTop(body1, 14.7 * k);
+            canvas.Children.Add(body1);
+
+            // 右边矮一点的人
+            var head2 = new System.Windows.Shapes.Ellipse { Width = 7.4 * k, Height = 7.4 * k, Fill = brush };
+            Canvas.SetLeft(head2, 13.9 * k); Canvas.SetTop(head2, 6.5 * k);
+            canvas.Children.Add(head2);
+            var body2 = new System.Windows.Shapes.Rectangle
+            {
+                Width = 8.6 * k, Height = 6.2 * k,
+                RadiusX = 3.8 * k, RadiusY = 3.1 * k,
+                Fill = brush,
+            };
+            Canvas.SetLeft(body2, 13.3 * k); Canvas.SetTop(body2, 16.3 * k);
+            canvas.Children.Add(body2);
             return canvas;
         }
     }

@@ -146,6 +146,28 @@ namespace PenBar
 
         private Window _owner;
 
+        // 正在全屏投放的计时器窗口（没有则 null）：全屏时钟在前台时，主界面一律压在它下面、不许冒出来
+        private static TimerWindow _fullClock;
+
+        /// <summary>
+        /// 全屏时钟是否正在全屏显示：只要全屏没退出（_fullClock 有值且可见），主界面就一律压在它下面。
+        /// 以前还看"前台是不是它"，但全屏窗口激活时机偶尔不稳，会出现主界面和时钟互相抢顶（打架）；
+        /// 全屏时钟退出（点任意处）后立即恢复主界面正常层级。
+        /// </summary>
+        internal static bool FullClockInFront
+        {
+            get
+            {
+                var c = _fullClock;
+                if (c == null) return false;
+                try { return c.IsVisible && c._screen; }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>当前全屏的计时器窗口（可能为 null）。</summary>
+        internal static Window FullClockWindow => _fullClock;
+
         // 自己的窗口拖动（不调 DragMove）：按住记下光标起点，移动时按屏幕坐标差值改 Left/Top
         private bool _dragging;
         private Native.POINT _dragFrom;
@@ -188,6 +210,7 @@ namespace PenBar
             Closed += (s2, e2) =>
             {
                 try { CompositionTarget.Rendering -= OnRenderFrame; } catch { }
+                ClearFullClock();
             };
 
             // 自己算拖动：DragMove 会进系统模态移动循环，分层透明窗口 + 大阴影在里面卡得厉害
@@ -226,6 +249,7 @@ namespace PenBar
                     catch { }
                 }), DispatcherPriority.ApplicationIdle);
             };
+            TopStack.Register(this);        // 和抽人/弹窗共用一个 Z 序栈：多开时点谁谁在上，不再互抢
         }
 
         // ================= 对外 =================
@@ -237,8 +261,16 @@ namespace PenBar
             DisarmClose();
             if (_dragging) { _dragging = false; EndWindowDrag(); }
             if (_running) Pause();
+            ClearFullClock();
             Hide();          // 先藏：以前先 ResetAll->ToSetup 重建设置面板，会在关闭瞬间亮一下再消失
             ResetAll();
+        }
+
+        /// <summary>把"全屏时钟"标记清掉，并恢复不可激活样式。</summary>
+        private void ClearFullClock()
+        {
+            if (ReferenceEquals(_fullClock, this)) _fullClock = null;
+            try { Native.SetActivatable(this, false); } catch { }
         }
 
         /// <summary>完全复位：模式回倒计时、时长回 5 分钟、正计时清零，界面回设置态。</summary>
@@ -265,6 +297,7 @@ namespace PenBar
         /// <summary>回到设置态（倒计时面板：选项卡 + 数字 + 开始）。</summary>
         private void ToSetup()
         {
+            if (_screen) ClearFullClock();
             _mini = false;
             _screen = false;
             _leaving = false;
@@ -1600,16 +1633,18 @@ namespace PenBar
         private UIElement BuildPlay()
         {
             var host = new Grid();
+            // 开始圆钮比原来小一丢丢、往下挪一点，别把上下挤得那么满
             var b = new Border
             {
-                Width = 84, Height = 84,
-                CornerRadius = new CornerRadius(42),
+                Width = 78, Height = 78,
+                CornerRadius = new CornerRadius(39),
                 Background = new SolidColorBrush(CBlue),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 6, 0, 0),
                 Cursor = Cursors.Hand,
                 Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Opacity = 0.28, Color = CBlue },
-                Child = Glyphs.Triangle(26, Colors.White),
+                Child = Glyphs.Triangle(24, Colors.White),
             };
             b.MouseLeftButtonUp += (s, e) => Start();
             host.Children.Add(b);
@@ -2596,14 +2631,17 @@ namespace PenBar
             if (_mode == TimerMode.Stopwatch) UpdateLapDisplays();
             Render();
 
-            // 全屏也套一圈彩边；全屏彩边用静态版（不旋转 + 缓存），翻牌动画更顺
-            Glow.Apply(this, 20, 12);
-            Glow.SetStatic(this);
+            // 全屏也套一圈彩边，而且和别的窗口一样会旋转；帧率限到 12fps，给翻牌动画让出大部分帧
+            Glow.Apply(this, 20, 12, 12);
 
             Width = sw;
             Height = sh;
             Left = 0; Top = 0;
             UpdateLayout();
+            TopStack.BringToFront(this);    // 全屏时钟压到最上面（工具条/批注层之上），和对话框共用同一栈序不抢
+            // 全屏时钟进入时允许激活并提到前台：它当前台窗口期间，主界面（工具条/圆球/批注层）全部压到它下面
+            _fullClock = this;
+            try { Native.SetActivatable(this, true); } catch { }
             RevealSoon();
         }
 
@@ -2616,6 +2654,7 @@ namespace PenBar
             {
                 Opacity = 0;
                 _screen = false;
+                ClearFullClock();
                 _mini = true;
                 _flip = null;
                 _screenDone = null;

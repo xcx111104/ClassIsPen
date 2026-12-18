@@ -631,6 +631,7 @@ namespace PenBar
             };
             watch.Start();
             Closed += (s, e) => { watch.Stop(); _onClose?.Invoke(); };
+            TopStack.Register(this);
         }
 
         public void Focus2() => Native.PumpTopmost(this);
@@ -908,15 +909,20 @@ namespace PenBar
             var shot = _win?.Shot;
             if (shot == null) return;
 
-            // 单击保存先问一句，两种范围：
+            // 没有笔迹（擦干净了也算没有）就不问，直接按"仅保存图片"存圈选的这一块；
+            // 有笔迹才问，两种范围：
             //   · 仅保存图片  = 只存聚焦圈选的那一块（定格画面，不含板书）；
             //   · 图片+板书   = 整块屏幕的截图（定格画面 + 放大照片 + 本屏写过的全部板书）。
-            int pick = MessageWindow.Choose3(
-                "保存聚焦画面",
-                "「仅保存图片」只存圈选的这一块画面（不含板书）；\n" +
-                "「图片+板书」存整块屏幕的截图（含本屏全部板书）。",
-                "仅保存图片", "图片+板书");
-            if (pick <= 0) return;
+            int pick = 1;
+            if (_bar.HasVisibleInk())
+            {
+                pick = MessageWindow.Choose3(
+                    "保存聚焦画面",
+                    "「仅保存图片」只存圈选的这一块画面（不含板书）；\n" +
+                    "「图片+板书」存整块屏幕的截图（含本屏全部板书）。",
+                    "仅保存图片", "图片+板书");
+                if (pick <= 0) return;
+            }
 
             try
             {

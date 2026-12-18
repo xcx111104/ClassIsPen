@@ -26,7 +26,8 @@ namespace PenBar
             public double Radius;
             public double Inset;
             public double LX = double.NaN, LY, LW, LH, LR;   // 上次画过的参数：完全相同就跳过
-            public bool Static;                              // 全屏用：彩边不旋转，给翻牌动画让出帧
+            public bool Static;                              // true=不旋转（性能优先）
+            public int Fps = 24;                             // 彩边旋转的帧率上限（全屏时钟用 12，别和翻牌抢帧）
         }
 
         private static readonly System.Collections.Generic.List<WeakReference<Window>> Live =
@@ -41,13 +42,13 @@ namespace PenBar
         };
 
         /// <summary>给卡片套上一圈彩光。构造函数里就能调，内部会等到 Loaded 再动手。</summary>
-        public static void Apply(Window w, double inset, double radius)
+        public static void Apply(Window w, double inset, double radius, int fps = 24)
         {
             try
             {
                 Track(w);
-                if (w.IsLoaded) { TryWrap(w, inset, radius); return; }
-                w.Loaded += (s, e) => TryWrap(w, inset, radius);
+                if (w.IsLoaded) { TryWrap(w, inset, radius, fps); return; }
+                w.Loaded += (s, e) => TryWrap(w, inset, radius, fps);
             }
             catch { }
         }
@@ -71,29 +72,29 @@ namespace PenBar
 
         private static bool IsWrapped(Window w) => w.Content is Grid g && g.Tag is State;
 
-        private static void TryWrap(Window w, double inset, double radius)
+        private static void TryWrap(Window w, double inset, double radius, int fps = 24)
         {
             try
             {
-                if (IsWrapped(w)) { Refresh(w, inset, radius); return; }
+                if (IsWrapped(w)) { Refresh(w, inset, radius, fps); return; }
 
                 if (!(w.Content is FrameworkElement card))
                 {
-                    Retry(w, inset, radius, 0);      // 内容还没挂上：等一两拍再试
+                    Retry(w, inset, radius, fps, 0);      // 内容还没挂上：等一两拍再试
                     return;
                 }
 
                 card = Unwrap(card);
 
                 var host = new Grid { Background = Brushes.Transparent };
-                var state = new State { Card = card, Radius = radius, Inset = inset };
+                var state = new State { Card = card, Radius = radius, Inset = inset, Fps = fps };
                 state.Bloom = MakePath(8, 0.16, false);
                 state.Bloom.CacheMode = new BitmapCache();   // 柔光是静态的：模糊一次缓存，不每帧重算
                 // 性能优先（静态彩边）时不要那圈柔光：
                 // 没有高斯模糊的话，它就是一条 8px 宽、16% 透明的"硬环"，
                 // 贴在彩边外面看着像一道残影。静态档只留那条细线，干净。
                 state.Bloom.Visibility = Runtime.Material ? Visibility.Visible : Visibility.Collapsed;
-                state.Line = MakePath(2.6, 0.9, true);
+                state.Line = MakePath(2.6, 0.9, true, fps);
                 host.Tag = state;
 
                 // 先把卡片从原来的父容器里摘出来，否则往新容器里加会抛
@@ -135,7 +136,7 @@ namespace PenBar
             catch { }
         }
 
-        private static void Retry(Window w, double inset, double radius, int tries)
+        private static void Retry(Window w, double inset, double radius, int fps, int tries)
         {
             if (tries > 12) return;
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
@@ -143,8 +144,8 @@ namespace PenBar
             {
                 t.Stop();
                 if (IsWrapped(w)) return;
-                if (w.Content is FrameworkElement) TryWrap(w, inset, radius);
-                else Retry(w, inset, radius, tries + 1);
+                if (w.Content is FrameworkElement) TryWrap(w, inset, radius, fps);
+                else Retry(w, inset, radius, fps, tries + 1);
             };
             t.Start();
         }
@@ -159,7 +160,7 @@ namespace PenBar
                 try
                 {
                     Live.Add(new WeakReference<Window>(w));
-                    if (w.Content is Grid host && host.Tag is State st) Refresh(w, st.Inset, st.Radius);
+                    if (w.Content is Grid host && host.Tag is State st) Refresh(w, st.Inset, st.Radius, st.Fps);
                 }
                 catch { }
             }
@@ -172,18 +173,19 @@ namespace PenBar
             Live.Add(new WeakReference<Window>(w));
         }
 
-        public static void Refresh(Window w, double inset, double radius)
+        public static void Refresh(Window w, double inset, double radius, int fps = 24)
         {
             try
             {
-                if (!(w.Content is Grid host) || !(host.Tag is State st)) { Apply(w, inset, radius); return; }
+                if (!(w.Content is Grid host) || !(host.Tag is State st)) { Apply(w, inset, radius, fps); return; }
+                st.Fps = fps;
                 st.Bloom.Stroke = MakeBrush();
                 st.Line.Stroke = MakeBrush();
                 st.Bloom.Effect = Runtime.Material
                     ? new BlurEffect { Radius = 8, KernelType = KernelType.Gaussian }
                     : null;
                 st.Bloom.Visibility = Runtime.Material ? Visibility.Visible : Visibility.Collapsed;
-                if (st.Static) StopAnimate(st.Line); else AnimateIfNeeded(st.Line);
+                if (st.Static) StopAnimate(st.Line); else AnimateIfNeeded(st.Line, st.Fps);
                 Update(w);
             }
             catch { }
@@ -245,7 +247,7 @@ namespace PenBar
             };
         }
 
-        private static Path MakePath(double thickness, double opacity, bool animate)
+        private static Path MakePath(double thickness, double opacity, bool animate, int fps = 24)
         {
             var p = new Path
             {
@@ -256,7 +258,7 @@ namespace PenBar
             };
             if (thickness > 4 && Runtime.Material)
                 p.Effect = new BlurEffect { Radius = 8, KernelType = KernelType.Gaussian };
-            if (animate) AnimateIfNeeded(p);
+            if (animate) AnimateIfNeeded(p, fps);
             return p;
         }
 
@@ -284,13 +286,13 @@ namespace PenBar
             catch { }
         }
 
-        private static void AnimateIfNeeded(Path p)
+        private static void AnimateIfNeeded(Path p, int fps = 24)
         {
             if (!Runtime.Material) return;
             if (!(p.Stroke is LinearGradientBrush b) || !(b.RelativeTransform is RotateTransform rot)) return;
             if (rot.HasAnimatedProperties) return;
             var anim = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(14)) { RepeatBehavior = RepeatBehavior.Forever };
-            Timeline.SetDesiredFrameRate(anim, 24);
+            Timeline.SetDesiredFrameRate(anim, Math.Max(4, Math.Min(30, fps)));
             rot.BeginAnimation(RotateTransform.AngleProperty, anim);
         }
 

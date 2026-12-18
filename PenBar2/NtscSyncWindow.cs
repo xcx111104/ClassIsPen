@@ -66,23 +66,7 @@ namespace PenBar
             Grid.SetRow(body, 1);
 
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            var badge = new Border
-            {
-                Width = 30, Height = 30,
-                CornerRadius = new CornerRadius(15),
-                Background = new SolidColorBrush(Color.FromRgb(0xE6, 0xF3, 0xFD)),
-                Child = new TextBlock
-                {
-                    Text = "i",
-                    FontFamily = UiFont,
-                    FontSize = 15,
-                    FontWeight = FontWeights.Bold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x7F, 0xD1)),
-                },
-            };
-            head.Children.Add(badge);
+            head.Children.Add(DialogClose.Icon(34));
             head.Children.Add(new TextBlock
             {
                 Text = "使用中国国家授时中心时钟",
@@ -93,7 +77,8 @@ namespace PenBar
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x24, 0x2A, 0x34)),
             });
-            body.Children.Add(head);
+            // 右上角 ×：等同取消（本次不启用授时中心）
+            body.Children.Add(DialogClose.WithHeader(head, () => Finish(false)));
 
             var desc = new TextBlock
             {
@@ -285,20 +270,13 @@ namespace PenBar
                 try { w.Owner = owner; } catch { }
             }
             UiModal.Push(w);
-            DispatcherTimer keep = null;
             try
             {
-                keep = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-                keep.Tick += (s2, e2) => { try { if (w.IsVisible) Native.PumpTopmost(w); } catch { } };
-                keep.Start();
+                TopStack.Register(w);      // 统一 Z 序栈（不再自己每 300ms 抢置顶）
                 Native.PumpTopmost(w);
                 w.ShowDialog();
             }
-            finally
-            {
-                try { keep?.Stop(); } catch { }
-                UiModal.Pop();
-            }
+            finally { UiModal.Pop(); }
             offset = w._resultOffset;
             return w._okResult;
         }
